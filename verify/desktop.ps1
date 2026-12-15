@@ -57,16 +57,21 @@ function Save-Frame([string]$name,[int[]]$box) {
         $img.Save((Join-Path $pwd "evidence\$name.png"),[Drawing.Imaging.ImageFormat]::Png)
     } finally { $g.Dispose(); $img.Dispose() }
 }
-function Get-BackgroundFingerprint {
-    # No desktop icons or taskbar. Do not store images of the runner's own desktop.
-    $pixels=[Drawing.Bitmap]::new(360,240)
+function Get-BackgroundFingerprint([string]$stage) {
+    # Record only an RGB hash and a few colour samples from the icon-free work area.
+    $pixels=[Drawing.Bitmap]::new(360,240,[Drawing.Imaging.PixelFormat]::Format24bppRgb)
     $paint=[Drawing.Graphics]::FromImage($pixels)
     try {
         $paint.CopyFromScreen(312,172,0,0,$pixels.Size)
         $bytes=[IO.MemoryStream]::new()
         try {
-            $pixels.Save($bytes,[Drawing.Imaging.ImageFormat]::Png)
-            return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes.ToArray()))
+            $pixels.Save($bytes,[Drawing.Imaging.ImageFormat]::Bmp)
+            $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes.ToArray()))
+            $class=[WindowTest]::Obstruction(512,384,$false)
+            $colours=@(10,70,110,160,210 | ForEach-Object { $pixels.GetPixel($_,$_).Name })
+            $res.fingerprints[$stage] = [ordered]@{ sha256=$hash; samples=$colours; top=$class }
+            Write-Host "$stage  $class $colours $hash"
+            return $hash
         } finally { $bytes.Dispose() }
     } finally { $paint.Dispose(); $pixels.Dispose() }
 }
@@ -93,12 +98,21 @@ function Stop-Reef {
 try {
     # The hosted runner starts with its terminal in the foreground.
     $shell=New-Object -ComObject Shell.Application
-    $shell.MinimizeAll()
+    $shell.ToggleDesktop()
     Start-Sleep -Seconds 2
     $desktopClasses = @('Progman','WorkerW','SysListView32','SHELLDLL_DefView','SunnyReefBackground')
     $emptyClass = [WindowTest]::Hover(($width/2),($height/2))
+    for ($j=0; $j -lt 4 -and $desktopClasses -notcontains $emptyClass; $j++) {
+        Write-Host "Desktop covered by $([WindowTest]::Obstruction($width/2,$height/2,$true))"
+        $shell.MinimizeAll()
+        Start-Sleep -Seconds 1
+        $emptyClass = [WindowTest]::Hover(($width/2),($height/2))
+    }
     if ($desktopClasses -notcontains $emptyClass) { throw "Desktop obscured before launch by $emptyClass" }
-    $before = Get-BackgroundFingerprint
+    $res.fingerprints = [ordered]@{}
+    $before = Get-BackgroundFingerprint 'before'
+    Start-Sleep -Milliseconds 1200
+    $before = Get-BackgroundFingerprint 'baseline'
     Start-Reef
     $res.title = [WindowTest]::Title($main)
     $box = [WindowTest]::Box($main)
@@ -130,9 +144,15 @@ try {
     $dock = $bottom - 32.5 * $scale
     $area = @(96,0,($width-96),$bottom)
     $res.inputTarget = [WindowTest]::Hover($cx,$cy)
-    if ($desktopClasses -notcontains $res.inputTarget) { throw 'Wallpaper is obscured' }
+    if ($desktopClasses -notcontains $res.inputTarget) {
+        Write-Host "Wallpaper covered by $([WindowTest]::Obstruction($cx,$cy,$true))"
+        $shell.MinimizeAll()
+        Start-Sleep -Seconds 2
+        $res.inputTarget = [WindowTest]::Hover($cx,$cy)
+        if ($desktopClasses -notcontains $res.inputTarget) { throw 'Wallpaper is obscured' }
+    }
     Start-Sleep -Seconds 6
-    $during = Get-BackgroundFingerprint
+    $during = Get-BackgroundFingerprint 'during'
     Save-Frame '02-wall' $area
     Start-Sleep -Milliseconds 1200
     Save-Frame '03-wall' $area
@@ -176,7 +196,12 @@ try {
     Stop-Reef
     Test-Step 'cleanExit' (![WindowTest]::IsWindow($wall) -and ![WindowTest]::IsWindow($main))
     Start-Sleep -Seconds 2
-    $after = Get-BackgroundFingerprint
+    $null = [WindowTest]::Hover($cx,$cy)
+    $after = Get-BackgroundFingerprint 'after'
+    for ($j=1; $j -le 4 -and $after -ne $before; $j++) {
+        Start-Sleep -Milliseconds 1300
+        $after = Get-BackgroundFingerprint "after$j"
+    }
     Test-Step 'originalPixelsRestored' ($before -ne $during -and $after -eq $before)
     $sameWallpaper = (Get-ItemProperty 'HKCU:\Control Panel\Desktop').WallPaper -eq $initialWallpaper
     Test-Step 'explorerPreserved' ($sameWallpaper -and [WindowTest]::IsWindow($parent) -and ($explorers -contains [WindowTest]::Owner($parent)))

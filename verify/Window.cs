@@ -21,6 +21,17 @@ public static class WindowTest {
     [DllImport("user32")] static extern bool ClientToScreen(IntPtr w,ref Point p);
     [DllImport("user32")] static extern bool SetCursorPos(int x,int y);
     [DllImport("user32")] static extern IntPtr WindowFromPoint(Point p);
+    [DllImport("user32")] static extern IntPtr GetAncestor(IntPtr w,uint level);
+    [DllImport("user32")] static extern bool ShowWindowAsync(IntPtr w,int cmd);
+    public static string Obstruction(int x,int y,bool minimize) {
+        var w=GetAncestor(WindowFromPoint(new Point{x=x,y=y}),2);
+        var name=System.Diagnostics.Process.GetProcessById(Owner(w)).ProcessName;
+        var cls=Class(w);
+        if (minimize && (cls=="ConsoleWindowClass" || cls=="CASCADIA_HOSTING_WINDOW_CLASS" ||
+            name=="ServerManager" || name=="sconfig" || name=="shutdown"))
+            ShowWindowAsync(w,6);
+        return cls+" / "+name;
+    }
     [DllImport("user32")] static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
     [DllImport("user32")] static extern bool PostMessageW(IntPtr w,uint msg,IntPtr a,IntPtr b);
     public static int Owner(IntPtr w) {int pid; GetWindowThreadProcessId(w,out pid); return pid;}
