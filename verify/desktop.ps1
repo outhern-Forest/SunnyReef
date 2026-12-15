@@ -98,7 +98,7 @@ function Stop-Reef {
 try {
     # The hosted runner starts with its terminal in the foreground.
     $shell=New-Object -ComObject Shell.Application
-    $shell.ToggleDesktop()
+    $shell.MinimizeAll()
     Start-Sleep -Seconds 2
     $desktopClasses = @('Progman','WorkerW','SysListView32','SHELLDLL_DefView','SunnyReefBackground')
     $emptyClass = [WindowTest]::Hover(($width/2),($height/2))
@@ -144,13 +144,13 @@ try {
     $dock = $bottom - 32.5 * $scale
     $area = @(96,0,($width-96),$bottom)
     $res.inputTarget = [WindowTest]::Hover($cx,$cy)
-    if ($desktopClasses -notcontains $res.inputTarget) {
+    for ($j=0; $j -lt 3 -and $desktopClasses -notcontains $res.inputTarget; $j++) {
         Write-Host "Wallpaper covered by $([WindowTest]::Obstruction($cx,$cy,$true))"
         $shell.MinimizeAll()
         Start-Sleep -Seconds 2
         $res.inputTarget = [WindowTest]::Hover($cx,$cy)
-        if ($desktopClasses -notcontains $res.inputTarget) { throw 'Wallpaper is obscured' }
     }
+    if ($desktopClasses -notcontains $res.inputTarget) { throw 'Wallpaper is obscured' }
     Start-Sleep -Seconds 6
     $during = Get-BackgroundFingerprint 'during'
     Save-Frame '02-wall' $area
@@ -197,6 +197,10 @@ try {
     Test-Step 'cleanExit' (![WindowTest]::IsWindow($wall) -and ![WindowTest]::IsWindow($main))
     Start-Sleep -Seconds 2
     $null = [WindowTest]::Hover($cx,$cy)
+    if ($desktopClasses -notcontains [WindowTest]::Hover($cx,$cy)) {
+        Write-Host "After exit covered by $([WindowTest]::Obstruction($cx,$cy,$true))"
+        Start-Sleep -Seconds 2
+    }
     $after = Get-BackgroundFingerprint 'after'
     for ($j=1; $j -le 4 -and $after -ne $before; $j++) {
         Start-Sleep -Milliseconds 1300
@@ -218,6 +222,7 @@ try {
     throw
 } finally {
     if ($proc -and !$proc.HasExited -and $main) { $null=[WindowTest]::Quit($main,$proc.Id) }
+    [WindowTest]::RestoreDialog()
     $res.finishedUTC = [DateTime]::UtcNow.ToString('o')
     $res | ConvertTo-Json -Depth 6 | Set-Content evidence\desktop.json
 }

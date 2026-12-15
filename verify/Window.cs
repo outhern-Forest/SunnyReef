@@ -23,13 +23,26 @@ public static class WindowTest {
     [DllImport("user32")] static extern IntPtr WindowFromPoint(Point p);
     [DllImport("user32")] static extern IntPtr GetAncestor(IntPtr w,uint level);
     [DllImport("user32")] static extern bool ShowWindowAsync(IntPtr w,int cmd);
+    [DllImport("user32")] static extern bool SetWindowPos(IntPtr w,IntPtr order,int x,int y,int width,int height,uint flags);
+    [DllImport("user32")] static extern bool GetWindowRect(IntPtr w,out Rect rect);
+    static IntPtr dialog;
+    static Rect placement;
+    public static void RestoreDialog() {
+        if (dialog!=IntPtr.Zero && IsWindow(dialog) && Class(dialog)=="#32770")
+            SetWindowPos(dialog,IntPtr.Zero,placement.l,placement.t,0,0,0x15);
+    }
     public static string Obstruction(int x,int y,bool minimize) {
         var w=GetAncestor(WindowFromPoint(new Point{x=x,y=y}),2);
         var name=System.Diagnostics.Process.GetProcessById(Owner(w)).ProcessName;
         var cls=Class(w);
-        if (minimize && (cls=="ConsoleWindowClass" || cls=="CASCADIA_HOSTING_WINDOW_CLASS" ||
-            name=="ServerManager" || name=="sconfig" || name=="shutdown"))
+        if (minimize && (cls=="ConsoleWindowClass" || cls=="CASCADIA_HOSTING_WINDOW_CLASS"))
             ShowWindowAsync(w,6);
+        // The hosted image sometimes has a Performance Options dialog open.
+        // Move it out of the test area without answering it or changing any setting.
+        if (minimize && cls=="#32770" && name=="SystemPropertiesPerformance" && dialog==IntPtr.Zero && GetWindowRect(w,out placement)) {
+            dialog=w;
+            SetWindowPos(dialog,IntPtr.Zero,x*2-36,y*2-26,0,0,0x15);
+        }
         return cls+" / "+name;
     }
     [DllImport("user32")] static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
