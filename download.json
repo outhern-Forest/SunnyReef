@@ -16,9 +16,35 @@
   "executable": "SunnyReef-5.0.exe",
   "code_signed": false,
   "instructions_zh": [
-    "核对 ZIP 的 SHA-256。",
+    "核对 ZIP 的 SHA-256。可下载独立签名文件，用 GitHub CLI 验证发布证明。",
     "将 ZIP 完整解压到固定文件夹。",
+    "核对解压后 EXE 的 SHA-256。如果校验不匹配，请停止使用。",
     "确认信任来源后，由用户手动打开 SunnyReef-5.0.exe，点击「设为壁纸」。",
     "升级前请从系统托盘退出旧版并备份 %LOCALAPPDATA%\\SunnyReef 中的存档。"
-  ]
+  ],
+  "executable_sha256": "54a2d0a5928eacf1bbb067e53071800b42422311a0bad5f90382ee6f5cc65569",
+  "release_attestation": {
+    "type": "GitHub artifact attestation",
+    "format": "Sigstore",
+    "url": "https://github.com/3198508532-cloud/SunnyReef/attestations/81495608",
+    "bundle_url": "https://github.com/3198508532-cloud/SunnyReef/releases/download/v5.0/SunnyReef-v5.0.sigstore.json",
+    "bundle_filename": "SunnyReef-v5.0.sigstore.json",
+    "bundle_sha256": "c8d3cb326490ef7d4097d6e8eec4a6dd963e9b1032f9c3ed4597a9b121a65606",
+    "repository": "3198508532-cloud/SunnyReef",
+    "workflow": ".github/workflows/attest-v5.yml",
+    "source_ref": "refs/heads/main",
+    "source_digest": "8faf6d6124d8714559e78e819b69a937ae2e0159",
+    "predicate_type": "https://in-toto.io/attestation/release/v0.1",
+    "purl": "pkg:github/3198508532-cloud/sunnyreef@v5.0",
+    "verification_run": "https://github.com/3198508532-cloud/SunnyReef/actions/runs/49499612432",
+    "covered_files": [
+      "SunnyReef5.0-Direct-x64.zip",
+      "SunnyReef-5.0.exe",
+      "SunnyReef5.0-Preview.mp4",
+      "SHA256SUMS.txt"
+    ],
+    "verify_zip_command": "gh attestation verify SunnyReef5.0-Direct-x64.zip --repo 3198508532-cloud/SunnyReef --predicate-type https://in-toto.io/attestation/release/v0.1 --signer-workflow 3198508532-cloud/SunnyReef/.github/workflows/attest-v5.yml --source-ref refs/heads/main --source-digest 8faf6d6124d8714559e78e819b69a937ae2e0159 --deny-self-hosted-runners --bundle SunnyReef-v5.0.sigstore.json",
+    "verify_exe_command": "gh attestation verify SunnyReef-5.0.exe --repo 3198508532-cloud/SunnyReef --predicate-type https://in-toto.io/attestation/release/v0.1 --signer-workflow 3198508532-cloud/SunnyReef/.github/workflows/attest-v5.yml --source-ref refs/heads/main --source-digest 8faf6d6124d8714559e78e819b69a937ae2e0159 --deny-self-hosted-runners --bundle SunnyReef-v5.0.sigstore.json",
+    "scope_zh": "由该 GitHub 仓库签署的发布清单，覆盖原始文件。EXE 未嵌入 Windows Authenticode 签名。"
+  }
 }
