@@ -57,6 +57,19 @@ function Save-Frame([string]$name,[int[]]$box) {
         $img.Save((Join-Path $pwd "evidence\$name.png"),[Drawing.Imaging.ImageFormat]::Png)
     } finally { $g.Dispose(); $img.Dispose() }
 }
+function Get-BackgroundFingerprint {
+    # No desktop icons or taskbar. Do not store images of the runner's own desktop.
+    $pixels=[Drawing.Bitmap]::new(360,240)
+    $paint=[Drawing.Graphics]::FromImage($pixels)
+    try {
+        $paint.CopyFromScreen(312,172,0,0,$pixels.Size)
+        $bytes=[IO.MemoryStream]::new()
+        try {
+            $pixels.Save($bytes,[Drawing.Imaging.ImageFormat]::Png)
+            return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes.ToArray()))
+        } finally { $bytes.Dispose() }
+    } finally { $paint.Dispose(); $pixels.Dispose() }
+}
 function Start-Reef {
     $script:proc = Start-Process -FilePath $app -PassThru
     for ($i = 0; $i -lt 60; ++$i) {
@@ -78,6 +91,14 @@ function Stop-Reef {
     Start-Sleep -Milliseconds 800
 }
 try {
+    # The hosted runner starts with its terminal in the foreground.
+    $shell=New-Object -ComObject Shell.Application
+    $shell.MinimizeAll()
+    Start-Sleep -Seconds 2
+    $desktopClasses = @('Progman','WorkerW','SysListView32','SHELLDLL_DefView','SunnyReefBackground')
+    $emptyClass = [WindowTest]::Hover(($width/2),($height/2))
+    if ($desktopClasses -notcontains $emptyClass) { throw "Desktop obscured before launch by $emptyClass" }
+    $before = Get-BackgroundFingerprint
     Start-Reef
     $res.title = [WindowTest]::Title($main)
     $box = [WindowTest]::Box($main)
@@ -109,7 +130,9 @@ try {
     $dock = $bottom - 32.5 * $scale
     $area = @(96,0,($width-96),$bottom)
     $res.inputTarget = [WindowTest]::Hover($cx,$cy)
+    if ($desktopClasses -notcontains $res.inputTarget) { throw 'Wallpaper is obscured' }
     Start-Sleep -Seconds 6
+    $during = Get-BackgroundFingerprint
     Save-Frame '02-wall' $area
     Start-Sleep -Milliseconds 1200
     Save-Frame '03-wall' $area
@@ -152,6 +175,9 @@ try {
     Test-Step 'mainRemainedHidden' (![WindowTest]::IsWindowVisible($main) -and [WindowTest]::IsWindowVisible($wall))
     Stop-Reef
     Test-Step 'cleanExit' (![WindowTest]::IsWindow($wall) -and ![WindowTest]::IsWindow($main))
+    Start-Sleep -Seconds 2
+    $after = Get-BackgroundFingerprint
+    Test-Step 'originalPixelsRestored' ($before -ne $during -and $after -eq $before)
     $sameWallpaper = (Get-ItemProperty 'HKCU:\Control Panel\Desktop').WallPaper -eq $initialWallpaper
     Test-Step 'explorerPreserved' ($sameWallpaper -and [WindowTest]::IsWindow($parent) -and ($explorers -contains [WindowTest]::Owner($parent)))
     Start-Reef
