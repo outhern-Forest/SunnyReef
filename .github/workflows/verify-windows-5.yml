@@ -1,0 +1,36 @@
+name: SunnyReef 5 Windows desktop check
+on:
+  push:
+    branches: [windows-validation-5-0]
+    paths: ['verify/**', '.github/workflows/verify-windows-5.yml']
+permissions:
+  contents: read
+jobs:
+  desktop:
+    if: github.repository_id == '1497449592'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    steps:
+      - name: Check interactive session and SDK
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          $sdk = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Windows Kits\10\bin\*\x64\signtool.exe'
+          $p = [ordered]@{
+            os = (Get-CimInstance Win32_OperatingSystem).Caption
+            session = (Get-Process -Id $PID).SessionId
+            interactive = [Environment]::UserInteractive
+            explorer = @(Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object SessionId)
+            display = [Windows.Forms.Screen]::PrimaryScreen.Bounds.ToString()
+            tools = @(Get-ChildItem $sdk | ForEach-Object FullName)
+          }
+          $p | ConvertTo-Json | Tee-Object -FilePath desktop.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: session-${{ matrix.os }}
+          path: desktop.json
+          retention-days: 1
