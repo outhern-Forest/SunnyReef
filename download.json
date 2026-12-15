@@ -1,0 +1,24 @@
+{
+  "name": "晴屿水族馆",
+  "project": "SunnyReef",
+  "version": "5.0",
+  "language": "zh-CN",
+  "os": "Windows 10 / 11",
+  "arch": "x64",
+  "package_type": "portable",
+  "release_url": "https://github.com/3198508532-cloud/SunnyReef/releases/tag/v5.0",
+  "filename": "SunnyReef5.0-Direct-x64.zip",
+  "download_url": "https://github.com/3198508532-cloud/SunnyReef/releases/download/v5.0/SunnyReef5.0-Direct-x64.zip",
+  "size_bytes": 16221292,
+  "sha256": "ff3e2635253b83cacd196228f40cb3f82b57896f0a4e10c6a741a6c08836dd27",
+  "checksums_url": "https://github.com/3198508532-cloud/SunnyReef/releases/download/v5.0/SHA256SUMS.txt",
+  "preview_url": "https://github.com/3198508532-cloud/SunnyReef/releases/download/v5.0/SunnyReef5.0-Preview.mp4",
+  "executable": "SunnyReef-5.0.exe",
+  "code_signed": false,
+  "instructions_zh": [
+    "核对 ZIP 的 SHA-256。",
+    "将 ZIP 完整解压到固定文件夹。",
+    "确认信任来源后，由用户手动打开 SunnyReef-5.0.exe，点击「设为壁纸」。",
+    "升级前请从系统托盘退出旧版并备份 %LOCALAPPDATA%\\SunnyReef 中的存档。"
+  ]
+}
