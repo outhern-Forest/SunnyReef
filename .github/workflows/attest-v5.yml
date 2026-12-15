@@ -1,0 +1,66 @@
+name: SunnyReef 5.0 release attestation
+# One-time attestation of the published v5.0 files. No source build or EXE execution.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/attest-v5.yml']
+
+permissions: {}
+
+jobs:
+  attest:
+    if: github.repository_id == '1497449592' && github.event.before == '292693d457265a4980e087403adc61cbc3a642aa'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write       # add the detached proof to v5.0 without replacing assets
+      id-token: write       # short-lived Sigstore identity
+      attestations: write   # publish the signed statement in GitHub
+    steps:
+      - name: Check published files against the original release digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/3198508532-cloud/SunnyReef/releases/download/v5.0"
+          for f in SunnyReef5.0-Direct-x64.zip SunnyReef5.0-Preview.mp4 SHA256SUMS.txt; do
+            curl -qfsSL --proto '=https' --retry 2 --max-time 120 -o "$f" "$base/$f"
+          done
+          sha256sum --strict --check <<'CHECKS'
+          421956ae83053b2e808fb3f7d8e72d171c721dc4865baa9aca40e516d6bea777  SHA256SUMS.txt
+          ff3e2635253b83cacd196228f40cb3f82b57896f0a4e10c6a741a6c08836dd27  SunnyReef5.0-Direct-x64.zip
+          8e8dd19a656dc190a6da065bdd7bfd581e5d0267edff19cea3cee8a992d46777  SunnyReef5.0-Preview.mp4
+          CHECKS
+          unzip -p 'SunnyReef5.0-Direct-x64.zip' 'SunnyReef-5.0.exe' > 'SunnyReef-5.0.exe'
+          echo '54a2d0a5928eacf1bbb067e53071800b42422311a0bad5f90382ee6f5cc65569  SunnyReef-5.0.exe' | sha256sum --strict --check
+
+      - name: Sign the release manifest
+        id: sign
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            SunnyReef5.0-Direct-x64.zip
+            SunnyReef-5.0.exe
+            SunnyReef5.0-Preview.mp4
+            SHA256SUMS.txt
+          predicate-type: 'https://in-toto.io/attestation/release/v0.1'
+          predicate: '{"purl":"pkg:github/3198508532-cloud/sunnyreef@v5.0","packageId":"1497449592"}'
+          create-storage-record: false
+
+      - name: Check all four subjects and the signer before publishing the bundle
+        shell: bash
+        env:
+          BUNDLE: ${{ steps.sign.outputs.bundle-path }}
+          GH_TOKEN: ${{ github.token }}
+          ATTESTATION_URL: ${{ steps.sign.outputs.attestation-url }}
+        run: |
+          set -euo pipefail
+          cp "$BUNDLE" 'SunnyReef-v5.0.sigstore.json'
+          for file in SunnyReef5.0-Direct-x64.zip SunnyReef-5.0.exe SunnyReef5.0-Preview.mp4 SHA256SUMS.txt; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
+              --bundle 'SunnyReef-v5.0.sigstore.json' --predicate-type 'https://in-toto.io/attestation/release/v0.1' \
+              --signer-workflow '3198508532-cloud/SunnyReef/.github/workflows/attest-v5.yml' --source-ref refs/heads/main --source-digest "$GITHUB_SHA" \
+              --deny-self-hosted-runners
+          done
+          echo "Release statement: $ATTESTATION_URL"
+          sha256sum 'SunnyReef-v5.0.sigstore.json'
+          gh release upload v5.0 'SunnyReef-v5.0.sigstore.json' --repo "$GITHUB_REPOSITORY"
