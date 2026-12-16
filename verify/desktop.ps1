@@ -67,6 +67,9 @@ function Get-BackgroundFingerprint([string]$stage) {
         try {
             $pixels.Save($bytes,[Drawing.Imaging.ImageFormat]::Bmp)
             $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes.ToArray()))
+            if ($stage -eq 'baseline') { $script:referenceImage=$bytes.ToArray() }
+            if ($stage -eq 'during') { $res.wallpaperDifference=[WindowTest]::Difference($referenceImage,$bytes.ToArray()) }
+            if ($stage -like 'after*') { $res.restorationDifference=[WindowTest]::Difference($referenceImage,$bytes.ToArray()) }
             $class=[WindowTest]::Obstruction(512,384,$false)
             $colours=@(10,70,110,160,210 | ForEach-Object { $pixels.GetPixel($_,$_).Name })
             $res.fingerprints[$stage] = [ordered]@{ sha256=$hash; samples=$colours; top=$class }
@@ -206,7 +209,9 @@ try {
         Start-Sleep -Milliseconds 1300
         $after = Get-BackgroundFingerprint "after$j"
     }
-    Test-Step 'originalPixelsRestored' ($before -ne $during -and $after -eq $before)
+    # Preserve exact hash results separately. Explorer's compositing can round RGB channels.
+    $res.exactRgbMatch = $after -eq $before
+    Test-Step 'originalPixelsRestored' ($res.wallpaperDifference[0] -gt 10 -and $res.restorationDifference[0] -le 1.5 -and $res.restorationDifference[2] -le 0.005)
     $sameWallpaper = (Get-ItemProperty 'HKCU:\Control Panel\Desktop').WallPaper -eq $initialWallpaper
     Test-Step 'explorerPreserved' ($sameWallpaper -and [WindowTest]::IsWindow($parent) -and ($explorers -contains [WindowTest]::Owner($parent)))
     Start-Reef

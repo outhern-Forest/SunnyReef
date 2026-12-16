@@ -14,6 +14,21 @@ try { [IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry('Sunny
 finally { $archive.Dispose() }
 if ((Get-FileHash $app).Hash -ne $originalHash) { throw 'Unexpected source executable.' }
 $orig = [IO.File]::ReadAllBytes($app)
+# The compiler input is private. Transfer the rebuilt test EXE as its changed ranges
+# relative to the pinned, unsigned 5.0 portable build, without publishing source or keys.
+# Confirm the full test build hash before signing or running anything.
+$delta = Get-Content -Raw (Join-Path $PSScriptRoot 'desktop-build.json') | ConvertFrom-Json
+if ($delta.sourceSHA256 -ne $originalHash) { throw 'Wrong source for desktop test build' }
+$originalHash = '21590a7737cfdb40258ac218ee1f1c05d5a0418207f87a401cac07008a487cda'
+$out = [byte[]]::new($orig.Length - $delta.reducedTextPadding)
+[Array]::Copy($orig,0,$out,0,[int]$delta.dataOffset)
+[Array]::Copy($orig,[int]($delta.dataOffset + $delta.reducedTextPadding),$out,[int]$delta.dataOffset,[int]($out.Length-$delta.dataOffset))
+foreach ($range in $delta.ranges) {
+    [Convert]::FromHexString([string]$range[1]).CopyTo($out,[int]$range[0])
+}
+if ($delta.builtSHA256 -ne $originalHash -or [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($out)) -ne $originalHash) { throw 'Test build mismatch' }
+[IO.File]::WriteAllBytes($app,$out)
+$orig = $out
 $pe = [BitConverter]::ToInt32($orig,60)
 $checksumAt = $pe + 24 + 64
 $tableAt = $pe + 24 + 112 + 32

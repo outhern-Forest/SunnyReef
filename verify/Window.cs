@@ -5,6 +5,17 @@ using System.Threading;
 
 // For an isolated Windows runner with an interactive desktop and a fresh profile.
 public static class WindowTest {
+    // 360 x 240, 24-bit BMP with no row padding. Ignore the file header.
+    public static double[] Difference(byte[] a,byte[] b) {
+        int n=360*240*3;
+        if(a.Length!=b.Length || a.Length<n) throw new Exception("Unexpected bitmap");
+        int sum=0, peak=0, large=0;
+        for(int i=a.Length-n;i<a.Length;i++) {
+            int diff=Math.Abs(a[i]-b[i]);
+            sum+=diff; peak=Math.Max(peak,diff); if(diff>8) large++;
+        }
+        return new double[]{(double)sum/n,peak,(double)large/n};
+    }
     [StructLayout(LayoutKind.Sequential)] public struct Point { public int x,y; }
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int l,t,r,b; }
     public delegate bool Visit(IntPtr w, IntPtr state);
