@@ -1,0 +1,98 @@
+name: Publish SunnyReef v5.0.1
+# One-time promotion of the exact signed EXE tested on Windows. No signing keys or source uploads.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-5-0-1.yml']
+
+permissions: {}
+jobs:
+  publish:
+    if: github.repository_id == '1497449592' && github.event.before == '3ccb5bfaf75d9f97ce093897c50c946098e4bf10'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/release
+      - name: Retrieve the verified portable build and the public signature from the Windows run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/releases/latest" --jq '.id')" = '482859227'
+          test "$(gh api "$repo/actions/runs/49703455161" --jq '[.head_sha, .conclusion] | join(":")')" = '124129f4bdbc3576f08bc63f60d4a6c9f96f6055:success'
+          mkdir stage
+          cd stage
+          gh api "$repo/actions/artifacts/16956681464/zip" > public-signature.zip
+          gh api -H 'Accept: application/vnd.github.raw+json' "$repo/contents/verify/desktop-build.json?ref=124129f4bdbc3576f08bc63f60d4a6c9f96f6055" > desktop-build.json
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/v5.0"
+          curl -qfsSL --proto '=https' --retry 2 --max-time 90 -o base.zip "$url/SunnyReef5.0-Direct-x64.zip"
+          curl -qfsSL --proto '=https' --retry 2 --max-time 90 -o SunnyReef5.0-Preview.mp4 "$url/SunnyReef5.0-Preview.mp4"
+      - name: Package and check pinned hashes without executing the EXE
+        working-directory: stage
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 ../.github/release/package-5.0.1.py
+          echo '308a2590ed6f8d25d2d1d33dac54af7da3ede575636fdb55adb04a01547b18f5  SHA256SUMS.txt' | sha256sum --strict --check
+          sha256sum --strict --check SHA256SUMS.txt
+      - name: Attest the signed executable, portable ZIP, preview and checksums
+        id: sign
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: |
+            stage/SunnyReef5.0-Direct-x64.zip
+            stage/SunnyReef-5.0.exe
+            stage/SunnyReef5.0-Preview.mp4
+            stage/SHA256SUMS.txt
+          predicate-type: https://in-toto.io/attestation/release/v0.1
+          predicate: '{"purl":"pkg:github/outhern-Forest/sunnyreef@v5.0.1","packageId":"1497449592"}'
+          create-storage-record: false
+      - name: Verify every subject and publish only after the draft asset digests match
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.sign.outputs.bundle-path }}
+          ATTESTATION_URL: ${{ steps.sign.outputs.attestation-url }}
+        working-directory: stage
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          cp "$BUNDLE" SunnyReef-v5.0.1.sigstore.json
+          for asset in SunnyReef5.0-Direct-x64.zip SunnyReef-5.0.exe SunnyReef5.0-Preview.mp4 SHA256SUMS.txt; do
+            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" \
+              --bundle SunnyReef-v5.0.1.sigstore.json --predicate-type https://in-toto.io/attestation/release/v0.1 \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publish-5-0-1.yml" \
+              --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+          done
+          echo "Release statement: $ATTESTATION_URL"
+          sha256sum SunnyReef-v5.0.1.sigstore.json
+          cp ../.github/release/v5.0.1.md release.md
+          printf '\n[GitHub 发布证明](%s)　|　[独立验证文件](https://github.com/%s/releases/download/v5.0.1/SunnyReef-v5.0.1.sigstore.json)\n' "$ATTESTATION_URL" "$GITHUB_REPOSITORY" >> release.md
+          test "$(gh api "$repo/releases/latest" --jq '.id')" = '482859227'
+          test "$(gh api "$repo/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA"
+          gh release create v5.0.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title '晴屿水族馆 v5.0.1 · 桌面修复版（Windows x64，自签名）' --notes-file release.md \
+            SunnyReef5.0-Direct-x64.zip SunnyReef5.0-Preview.mp4 SHA256SUMS.txt SunnyReef-v5.0.1.sigstore.json
+          id=$(gh api "$repo/releases" --jq '.[] | select(.draft and .tag_name=="v5.0.1") | .id')
+          [[ "$id" =~ ^[0-9]+$ ]]
+          gh api "$repo/releases/$id" > draft.json
+          /usr/bin/python3 - <<'PY'
+          import hashlib, json, os, pathlib
+          d = json.loads(pathlib.Path('draft.json').read_text())
+          assert d['draft'] and d['tag_name'] == 'v5.0.1' and d['target_commitish'] == os.environ['GITHUB_SHA']
+          names = ['SunnyReef5.0-Direct-x64.zip', 'SunnyReef5.0-Preview.mp4', 'SHA256SUMS.txt', 'SunnyReef-v5.0.1.sigstore.json']
+          expected = {n: 'sha256:' + hashlib.sha256(pathlib.Path(n).read_bytes()).hexdigest() for n in names}
+          assert expected == {a['name']:a['digest'] for a in d['assets'] if a['state']=='uploaded'} and len(d['assets'])==4
+          PY
+          test "$(gh api "$repo/releases/latest" --jq '.id')" = '482859227'
+          gh api -X PATCH "$repo/releases/$id" -F draft=false -f make_latest=true --jq '.html_url'
